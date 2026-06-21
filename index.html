@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<title>APPALACHIA — Groundwater & Terrain</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+<style>
+  :root{
+    --ink:#14110d;            /* field-notebook near-black */
+    --panel:rgba(24,19,13,0.90);
+    --parchment:#e9ded0;      /* quad paper text */
+    --parchment-dim:#b9ad9b;
+    --contour:#b0814f;        /* bistre contour brown */
+    --water:#5a9bc4;          /* survey water blue */
+    --green:#82a06f;          /* land / aquifer */
+    --deep:#c2703d;           /* deep water table / warning */
+    --line:rgba(176,129,79,0.32);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-text-size-adjust:100%;}
+  #map{position:absolute;inset:0;background:#ddd6c8;}
+
+  /* ---------- Panel ---------- */
+  #panel{
+    position:absolute;z-index:1000;
+    top:calc(env(safe-area-inset-top,0px) + 10px);
+    left:calc(env(safe-area-inset-left,0px) + 10px);
+    width:min(85vw,332px);
+    background:var(--panel);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--line);border-radius:14px;
+    color:var(--parchment);
+    box-shadow:0 12px 40px rgba(0,0,0,0.45);
+    overflow:hidden;
+  }
+  #head{display:flex;align-items:center;gap:10px;padding:13px 14px;cursor:pointer;user-select:none;}
+  #mark{
+    font-family:"Oswald","Helvetica Neue",sans-serif;font-weight:700;
+    font-size:25px;line-height:0.9;letter-spacing:0.13em;color:var(--parchment);
+    margin:0;animation:rise .6s cubic-bezier(.2,.7,.2,1) both;
+  }
+  #sub{font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--contour);
+    margin-top:5px;font-weight:600;}
+  #caret{margin-left:auto;color:var(--parchment-dim);font-size:13px;transition:transform .25s;}
+  #panel.collapsed #caret{transform:rotate(-90deg);}
+  #body{padding:2px 14px 14px;max-height:min(66vh,560px);overflow-y:auto;-webkit-overflow-scrolling:touch;
+    border-top:1px solid var(--line);}
+  #panel.collapsed #body{display:none;}
+
+  .grp{margin-top:13px;}
+  .grp-h{font-size:10px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment-dim);
+    margin-bottom:7px;font-weight:700;}
+  .row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:13.5px;}
+  .row label{display:flex;align-items:center;gap:9px;cursor:pointer;flex:1;}
+  input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;
+    width:17px;height:17px;border:1.5px solid var(--contour);border-radius:4px;flex:none;
+    position:relative;cursor:pointer;background:transparent;transition:.15s;}
+  input[type=radio]{border-radius:50%;}
+  input:checked{background:var(--contour);border-color:var(--contour);}
+  input[type=checkbox]:checked::after{content:"";position:absolute;left:5px;top:1.5px;width:4px;height:9px;
+    border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);}
+  input[type=radio]:checked::after{content:"";position:absolute;left:4px;top:4px;width:7px;height:7px;
+    border-radius:50%;background:var(--ink);}
+
+  #status{margin-top:11px;font-size:12px;padding:8px 10px;border-radius:8px;line-height:1.35;
+    background:rgba(0,0,0,0.22);border:1px solid var(--line);}
+  #status.ok{color:var(--water);}
+  #status.err{color:var(--deep);}
+  #status.muted{color:var(--parchment-dim);}
+
+  #find{margin-top:11px;width:100%;padding:10px;border:1px solid var(--contour);
+    background:transparent;color:var(--parchment);border-radius:9px;font-size:13px;font-weight:600;
+    letter-spacing:0.04em;cursor:pointer;transition:.15s;
+    font-family:inherit;}
+  #find:active{background:var(--contour);color:var(--ink);}
+
+  .legend{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:9px;}
+  .lg{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--parchment-dim);}
+  .sw{width:11px;height:11px;border-radius:50%;border:1px solid rgba(0,0,0,.4);}
+
+  .note{font-size:11px;line-height:1.5;color:var(--parchment-dim);margin-top:9px;}
+  .note b{color:var(--parchment);font-weight:600;}
+  details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;}
+  summary{font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--contour);
+    cursor:pointer;font-weight:700;list-style:none;}
+  summary::-webkit-details-marker{display:none;}
+
+  /* ---------- Popup ---------- */
+  .leaflet-popup-content-wrapper{background:var(--ink);color:var(--parchment);border-radius:11px;
+    border:1px solid var(--line);}
+  .leaflet-popup-tip{background:var(--ink);border:1px solid var(--line);}
+  .leaflet-popup-content{margin:11px 13px;font-size:12.5px;}
+  .pop-t{font-family:"Oswald",sans-serif;font-weight:600;font-size:14px;letter-spacing:0.03em;
+    color:var(--parchment);margin-bottom:7px;line-height:1.2;}
+  .pop table{width:100%;border-collapse:collapse;}
+  .pop td{padding:2.5px 0;vertical-align:top;}
+  .pop td:first-child{color:var(--parchment-dim);padding-right:12px;white-space:nowrap;}
+  .pop td:last-child{color:var(--parchment);text-align:right;
+    font-variant-numeric:tabular-nums;font-feature-settings:"tnum";}
+  .pop .dt{color:var(--parchment-dim);font-size:11px;}
+  .pop a{display:inline-block;margin-top:8px;color:var(--water);text-decoration:none;font-size:11.5px;}
+  .pop-n{margin-top:8px;font-size:10.5px;color:var(--parchment-dim);line-height:1.45;
+    border-top:1px solid var(--line);padding-top:7px;}
+
+  /* Leaflet chrome tint */
+  .leaflet-bar a{background:var(--panel);color:var(--parchment);border-color:var(--line)!important;}
+  .leaflet-bar a:hover{background:var(--ink);}
+  .leaflet-control-attribution{background:rgba(24,19,13,0.8)!important;color:var(--parchment-dim)!important;
+    font-size:10px;}
+  .leaflet-control-attribution a{color:var(--contour)!important;}
+  .leaflet-control-scale-line{background:rgba(24,19,13,0.75);color:var(--parchment);
+    border-color:var(--line);}
+
+  @keyframes rise{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel">
+  <div id="head">
+    <div>
+      <h1 id="mark">APPALACHIA</h1>
+      <div id="sub">Groundwater · Springs · Terrain</div>
+    </div>
+    <div id="caret">▾</div>
+  </div>
+  <div id="body">
+
+    <div class="grp">
+      <div class="grp-h">Base terrain</div>
+      <div class="row"><label><input type="radio" name="base" value="topo" checked> Topographic</label></div>
+      <div class="row"><label><input type="radio" name="base" value="relief"> Shaded relief</label></div>
+      <div class="row"><label><input type="radio" name="base" value="imgtopo"> Imagery + topo</label></div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-h">Layers</div>
+      <div class="row"><label><input type="checkbox" id="t-wells" checked> Wells &amp; water levels</label></div>
+      <div class="legend">
+        <span class="lg"><span class="sw" style="background:#5a9bc4"></span>&lt;20 ft</span>
+        <span class="lg"><span class="sw" style="background:#6aa9a0"></span>20–50</span>
+        <span class="lg"><span class="sw" style="background:#82a06f"></span>50–100</span>
+        <span class="lg"><span class="sw" style="background:#c9a24b"></span>100–200</span>
+        <span class="lg"><span class="sw" style="background:#c2703d"></span>200+ ft</span>
+        <span class="lg"><span class="sw" style="background:#9aa0a6"></span>no level</span>
+      </div>
+      <div class="row" style="margin-top:6px"><label><input type="checkbox" id="t-nhd" checked> Surface water (NHD)</label></div>
+      <div class="row"><label><input type="checkbox" id="t-contour"> Contour lines</label></div>
+      <div class="row"><label><input type="checkbox" id="t-borders" checked> State lines</label></div>
+    </div>
+
+    <div id="status" class="muted">Loading…</div>
+    <button id="find">Find me</button>
+
+    <details>
+      <summary>About this map</summary>
+      <div class="note">
+        <b>Wells &amp; levels are real USGS measurements</b> — sparse, and each carries its own date (water tables move). Between wells there is no data: a modeled estimate layer is the planned next addition.<br><br>
+        Much of this region is <b>karst</b>. Where rock is cavernous, the "water table" is conduit-controlled and depth can swing wildly over short distances — read each well as local truth, not a regional surface.<br><br>
+        Sources: USGS The National Map, NWIS, NHD. State lines shown only to orient — the water doesn't follow them.
+      </div>
+    </details>
+
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---- Endpoints (edit here if any service moves) ----
+  var ATTR = 'USGS <a href="https://www.usgs.gov/">The National Map</a> · NHD · NWIS';
+  var BASE = {
+    topo:   'https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',
+    relief: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}',
+    imgtopo:'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}'
+  };
+  var NHD_URL     = 'https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer';
+  var CONTOUR_URL = 'https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer';
+  var SITE_URL    = 'https://waterservices.usgs.gov/nwis/site/';
+  var LEV_URL     = 'https://waterservices.usgs.gov/nwis/gwlevels/';
+  var STATES_URL  = 'https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json';
+  var WELL_MIN_ZOOM = 9;
+
+  // ---- Map ----
+  var map = L.map('map', {zoomControl:false, minZoom:4, maxZoom:16})
+              .setView([36.92, -82.65], 9);  // KY/VA/TN seam, far-SW Virginia
+  L.control.zoom({position:'topright'}).addTo(map);
+  L.control.scale({position:'bottomright', imperial:true, metric:true}).addTo(map);
+
+  var bases = {
+    topo:    L.tileLayer(BASE.topo,    {maxZoom:16, attribution:ATTR}),
+    relief:  L.tileLayer(BASE.relief,  {maxZoom:16, attribution:ATTR}),
+    imgtopo: L.tileLayer(BASE.imgtopo, {maxZoom:16, attribution:ATTR})
+  };
+  var currentBase = bases.topo.addTo(map);
+  function setBase(key){
+    if(!bases[key]) return;
+    map.removeLayer(currentBase);
+    currentBase = bases[key].addTo(map);
+    currentBase.bringToBack();
+  }
+
+  // ---- Overlays via esri-leaflet (image export — renders even without CORS) ----
+  var nhdLayer = null, contourLayer = null;
+  if (window.L && L.esri) {
+    try { nhdLayer = L.esri.dynamicMapLayer({url:NHD_URL, opacity:0.92}); } catch(e){}
+    try { contourLayer = L.esri.dynamicMapLayer({url:CONTOUR_URL, opacity:0.7}); } catch(e){}
+  }
+  if (nhdLayer) nhdLayer.addTo(map);
+
+  // ---- State ghost borders ----
+  var bordersLayer = L.layerGroup().addTo(map);
+  fetch(STATES_URL).then(function(r){return r.json();}).then(function(gj){
+    var four = {Virginia:1, Tennessee:1, 'West Virginia':1, Kentucky:1};
+    var feats = (gj.features||[]).filter(function(f){ return f.properties && four[f.properties.name]; });
+    L.geoJSON({type:'FeatureCollection', features:feats}, {
+      interactive:false,
+      style:{color:'#e9ded0', weight:1.4, opacity:0.55, dashArray:'7 7', fill:false}
+    }).addTo(bordersLayer);
+  }).catch(function(){ /* non-fatal */ });
+
+  // ---- Wells ----
+  var wells = (L.markerClusterGroup)
+    ? L.markerClusterGroup({chunkedLoading:true, maxClusterRadius:50, disableClusteringAtZoom:13})
+    : L.layerGroup();
+  wells.addTo(map);
+  var wellsOn = true;
+
+  function depthColor(ft){
+    if (ft==null || isNaN(ft)) return '#9aa0a6';
+    if (ft < 20)  return '#5a9bc4';
+    if (ft < 50)  return '#6aa9a0';
+    if (ft < 100) return '#82a06f';
+    if (ft < 200) return '#c9a24b';
+    return '#c2703d';
+  }
+  function esc(x){
+    return (x==null?'':String(x)).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+  function parseRDB(text){
+    var lines = text.split('\n').filter(function(l){ return l.length && l.charAt(0)!=='#'; });
+    if (lines.length < 2) return [];
+    var headers = lines[0].split('\t').map(function(h){return h.trim();});
+    var out = [];
+    for (var i=2; i<lines.length; i++){           // line 1 = format spec, skip
+      var cols = lines[i].split('\t');
+      if (cols.length < headers.length) continue;
+      var o = {};
+      for (var j=0; j<headers.length; j++){ o[headers[j]] = (cols[j]||'').trim(); }
+      out.push(o);
+    }
+    return out;
+  }
+  function fetchRDB(url){
+    return fetch(url).then(function(r){
+      if (!r.ok) throw new Error('HTTP '+r.status);
+      return r.text();
+    }).then(parseRDB);
+  }
+  function popupHtml(r, lev, levVa){
+    var name = esc(r.station_nm || ('Site ' + r.site_no));
+    var alt  = r.alt_va ? parseFloat(r.alt_va) : null;
+    var wd   = r.well_depth_va ? (esc(r.well_depth_va) + ' ft') : '—';
+    var aq   = r.aqfr_cd ? esc(r.aqfr_cd) : (r.nat_aqfr_cd ? esc(r.nat_aqfr_cd) : '—');
+    var wl   = (levVa!=null) ? (levVa + ' ft below surface') : '—';
+    var dt   = (lev && lev.lev_dt) ? ' <span class="dt">'+esc(lev.lev_dt)+'</span>' : '';
+    var wte  = (alt!=null && levVa!=null) ? ((alt - levVa).toFixed(1) + ' ft') : '—';
+    var link = 'https://waterdata.usgs.gov/monitoring-location/' + esc(r.site_no) + '/';
+    return '<div class="pop"><div class="pop-t">'+name+'</div><table>'+
+      '<tr><td>Water level</td><td>'+wl+dt+'</td></tr>'+
+      '<tr><td>Water-table elev.</td><td>'+wte+'</td></tr>'+
+      '<tr><td>Well depth</td><td>'+wd+'</td></tr>'+
+      '<tr><td>Aquifer code</td><td>'+aq+'</td></tr>'+
+      '<tr><td>Land surface</td><td>'+(alt!=null?alt+' ft':'—')+'</td></tr>'+
+      '</table><a href="'+link+'" target="_blank" rel="noopener">USGS site '+esc(r.site_no)+' ↗</a>'+
+      '<div class="pop-n">Measured at this well. Not an area-wide estimate.</div></div>';
+  }
+
+  function setStatus(msg, cls){
+    var el = document.getElementById('status');
+    el.textContent = msg;
+    el.className = cls || '';
+  }
+
+  function loadWells(){
+    if (!wellsOn) return;
+    if (map.getZoom() < WELL_MIN_ZOOM){
+      wells.clearLayers();
+      setStatus('Zoom in to load wells.', 'muted');
+      return;
+    }
+    var b = map.getBounds();
+    var bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
+                 .map(function(v){ return v.toFixed(6); }).join(',');
+    setStatus('Loading wells…', 'muted');
+    var siteU = SITE_URL + '?format=rdb&bBox=' + bbox +
+                '&siteType=GW&siteStatus=all&hasDataTypeCd=gw&siteOutput=expanded';
+    var levU  = LEV_URL  + '?format=rdb&bBox=' + bbox + '&siteStatus=all';
+
+    Promise.allSettled([fetchRDB(siteU), fetchRDB(levU)]).then(function(res){
+      if (res[0].status !== 'fulfilled') throw (res[0].reason || new Error('site fetch failed'));
+      var sites = res[0].value;
+      var levs  = (res[1].status === 'fulfilled') ? res[1].value : [];
+
+      var levMap = {};
+      levs.forEach(function(r){
+        var id = r.site_no; if (!id) return;
+        var d = r.lev_dt || '';
+        if (!levMap[id] || d > levMap[id].lev_dt) levMap[id] = {lev_va:r.lev_va, lev_dt:d};
+      });
+
+      wells.clearLayers();
+      var count = 0;
+      sites.forEach(function(r){
+        var lat = parseFloat(r.dec_lat_va), lon = parseFloat(r.dec_long_va);
+        if (isNaN(lat) || isNaN(lon)) return;
+        var lev = levMap[r.site_no];
+        var levVa = (lev && lev.lev_va !== '' && lev.lev_va != null) ? parseFloat(lev.lev_va) : null;
+        if (levVa != null && isNaN(levVa)) levVa = null;
+        var m = L.circleMarker([lat, lon], {
+          radius:5, weight:1, color:'#14110d',
+          fillColor:depthColor(levVa), fillOpacity:0.92
+        });
+        m.bindPopup(popupHtml(r, lev, levVa), {maxWidth:280});
+        wells.addLayer(m);
+        count++;
+      });
+      var note = levs.length ? '' : ' · water levels unavailable';
+      setStatus(count + ' well' + (count===1?'':'s') + ' in view' + note, count ? 'ok' : 'muted');
+    }).catch(function(){
+      wells.clearLayers();
+      setStatus("Couldn't reach the USGS water service — wells aren't loading right now.", 'err');
+    });
+  }
+
+  // ---- Debounced refresh on pan/zoom ----
+  var t = null;
+  map.on('moveend', function(){ clearTimeout(t); t = setTimeout(loadWells, 450); });
+
+  // ---- Locate ----
+  var meMarker = null;
+  document.getElementById('find').addEventListener('click', function(){
+    setStatus('Locating…', 'muted');
+    map.locate({setView:true, maxZoom:13, enableHighAccuracy:true});
+  });
+  map.on('locationfound', function(e){
+    if (meMarker) map.removeLayer(meMarker);
+    meMarker = L.circleMarker(e.latlng, {radius:7, color:'#e9ded0', weight:2,
+      fillColor:'#c2703d', fillOpacity:0.9}).addTo(map).bindPopup('You are here');
+    loadWells();
+  });
+  map.on('locationerror', function(){ setStatus('Location unavailable — pan the map instead.', 'muted'); });
+
+  // ---- Panel controls ----
+  document.getElementById('head').addEventListener('click', function(){
+    document.getElementById('panel').classList.toggle('collapsed');
+  });
+  Array.prototype.forEach.call(document.getElementsByName('base'), function(r){
+    r.addEventListener('change', function(){ if (r.checked) setBase(r.value); });
+  });
+  document.getElementById('t-wells').addEventListener('change', function(e){
+    wellsOn = e.target.checked;
+    if (wellsOn){ map.addLayer(wells); loadWells(); }
+    else { map.removeLayer(wells); }
+  });
+  document.getElementById('t-nhd').addEventListener('change', function(e){
+    if (!nhdLayer) return;
+    if (e.target.checked) map.addLayer(nhdLayer); else map.removeLayer(nhdLayer);
+  });
+  document.getElementById('t-contour').addEventListener('change', function(e){
+    if (!contourLayer){ setStatus('Contour service unavailable.', 'muted'); return; }
+    if (e.target.checked) map.addLayer(contourLayer); else map.removeLayer(contourLayer);
+  });
+  document.getElementById('t-borders').addEventListener('change', function(e){
+    if (e.target.checked) map.addLayer(bordersLayer); else map.removeLayer(bordersLayer);
+  });
+
+  // ---- Go ----
+  loadWells();
+})();
+</script>
+</body>
+</html>
